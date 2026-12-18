@@ -9,9 +9,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -19,21 +19,60 @@ jobs:
       - name: Extract ZIP
         run: |
           ZIP_PATH=$(find . -name "GiantSword.zip" -not -path "./.git/*" -print -quit)
-          test -n "$ZIP_PATH"
-          mkdir source
+
+          if [ -z "$ZIP_PATH" ]; then
+            echo "ERROR: Khong tim thay GiantSword.zip"
+            find . -maxdepth 3 -type f
+            exit 1
+          fi
+
+          mkdir -p source
           unzip -o "$ZIP_PATH" -d source
+
+          echo "=== FILES IN ZIP ==="
+          find source -maxdepth 4 -type f | head -200
 
       - name: Build plugin
         run: |
           POM=$(find source -name pom.xml -print -quit)
-          test -n "$POM"
-          PROJECT_DIR=$(dirname "$POM")
-          cd "$PROJECT_DIR"
-          mvn -B clean package
+
+          if [ -n "$POM" ]; then
+            cd "$(dirname "$POM")"
+            mvn -B clean package
+
+          else
+            GRADLE=$(find source -name gradlew -print -quit)
+
+            if [ -n "$GRADLE" ]; then
+              cd "$(dirname "$GRADLE")"
+              chmod +x gradlew
+              ./gradlew build
+
+            else
+              echo "ERROR: Khong tim thay pom.xml hoac gradlew"
+              find source -maxdepth 5 -type f
+              exit 1
+            fi
+          fi
+
+      - name: Collect JAR
+        run: |
+          mkdir -p dist
+          find source -type f -path "*/build/libs/*.jar" -o -type f -path "*/target/*.jar" | while read file; do
+            case "$file" in
+              *-sources.jar|*-javadoc.jar) continue ;;
+            esac
+            cp "$file" dist/
+          done
+
+          if [ -z "$(find dist -name '*.jar' -print -quit)" ]; then
+            echo "ERROR: Khong tao duoc file JAR"
+            exit 1
+          fi
 
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
           name: GiantSword-JAR
-          path: source/**/target/*.jar
+          path: dist/*.jar
           if-no-files-found: error
